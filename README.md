@@ -1,79 +1,125 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# 🦅 Falcons Gun
 
-# Getting Started
+A mobile **4v4 tactical shooter** on **Dust II** — built with React Native +
+Three.js, packaged as a native Android APK.
 
->**Note**: Make sure you have completed the [React Native - Environment Setup](https://reactnative.dev/docs/environment-setup) instructions till "Creating a new application" step, before proceeding.
+> Console-style main menu, third-person over-the-shoulder gunplay, an AK-47 with
+> real recoil/spread/falloff ballistics, behaviour-tree bots that take cover and
+> hold sites, a live team-chat with AI banter, and a glassmorphism HUD with a
+> custom virtual joystick.
 
-## Step 1: Start the Metro Server
+---
 
-First, you will need to start **Metro**, the JavaScript _bundler_ that ships _with_ React Native.
+## Architecture (read this first)
 
-To start Metro, run the following command from the _root_ of your React Native project:
+This repo is a **bare React Native 0.76** app — **not Expo**. There is no
+`expo-gl`, `expo-three`, `react-three-fiber`, or `eas` here, and the Android APK
+is produced by **Gradle** (see `.github/workflows/`), not `eas build`.
 
-```bash
-# using npm
-npm start
+The entire game runs as a self-contained **Three.js application inside a
+`react-native-webview`**:
 
-# OR using Yarn
-yarn start
+```
+index.js
+└─ App.tsx                      RN host: landscape lock, WebView, RN⇄JS bridge
+   └─ src/webgame/
+      ├─ gameHtml.js            stitches every chunk into ONE WebView document
+      ├─ core/
+      │  ├─ core.js             FG namespace, renderer, loop/router, audio, loaders
+      │  ├─ styles.js           all CSS (glass, gradients, glow, Russo One font)
+      │  └─ bootstrap.js        preload assets → menu → game
+      ├─ screens/
+      │  ├─ MainMenuScreen.js   orbiting soldier, particles, glowing wordmark, buttons
+      │  └─ GameScreen.js       the 4v4 battle: spawns, camera, input, rounds
+      ├─ game/
+      │  ├─ SceneSetup.js       Dust II world + soldier/AK-47 factories (GLB or procedural)
+      │  ├─ WeaponSystem.js     AK-47 ballistics: spread, recoil, falloff, FX, reload
+      │  └─ AIController.js      teammate/enemy behaviour FSM + cover nav points
+      └─ components/
+         ├─ VirtualJoystick.js  custom military/cyber touch stick
+         ├─ CrosshairHUD.js     dynamic crosshair, ammo/HP, kill-feed, damage numbers
+         └─ ChatPanel.js        team chat UI + event-driven AI lines
 ```
 
-## Step 2: Start your Application
+Each `src/webgame/**` file exports a **string of JavaScript**. `gameHtml.js`
+concatenates them, in dependency order, into a single `<script type="module">`
+that imports `three` via an import-map (CDN at runtime). This keeps the Gradle
+build green with zero extra native modules while still giving us full CSS for a
+non-"AI-looking" UI.
 
-Let Metro Bundler run in its _own_ terminal. Open a _new_ terminal from the _root_ of your React Native project. Run the following command to start your _Android_ or _iOS_ app:
+## Why the 3D models aren't committed
 
-### For Android
+The brief asks for downloaded GLBs (`de_dust2`, a Mixamo soldier, an AK-47). The
+automated environment that generated this game sits behind an **egress proxy that
+only allows package registries** (npm/pypi/crates/go); every model host
+(Sketchfab, Mixamo, threejs.org, GitHub raw) returns **HTTP 403**, so the
+binaries genuinely could not be fetched here.
+
+The game ships with **stylised low-poly procedural** models so it **builds and
+runs today**, and it **auto-upgrades to real models** the moment they exist:
 
 ```bash
-# using npm
+bash assets/download_assets.sh     # run on an open network; see the script for exact links/keywords
+```
+
+then wire them in `App.tsx` (see `assets/README.md`). `SceneSetup.js` switches
+from procedural to real GLBs with no code change.
+
+| Asset | File | Source / search keyword |
+|------|------|--------------------------|
+| Dust II map | `assets/models/dust2.glb` | Sketchfab — "de_dust2 low poly free" / "CS:GO Dust 2" |
+| Soldier (rigged) | `assets/models/soldier.glb` | Mixamo "Y Bot"/"Soldier" (Idle/Run/Firing/Death) → Blender → glb |
+| AK-47 | `assets/models/ak47.glb` | Sketchfab — "AK-47 free downloadable" (e.g. Lexyc16) |
+| Font | `assets/fonts/RussoOne-Regular.ttf` | fonts.google.com/specimen/Russo+One |
+| Joystick/HUD UI | `assets/ui/` | kenney.nl, OpenGameArt "Virtual Joystick Pack" |
+
+## Gameplay & systems
+
+- **AK-47 ballistics** (`WeaponSystem.js`): 34 base damage, linear falloff past
+  30 m, **2× headshot / 0.7× limb**, 30-round mag, **2.5 s reload** (no firing
+  mid-reload). Raycast bullets with a **randomised cone** that blooms from
+  sustained fire + movement and recovers off-trigger; muzzle climb feeds the
+  crosshair. Blood puffs on flesh, sparks on cover, floating damage numbers.
+- **AI** (`AIController.js`): a hierarchical FSM — patrol/hold → engage (line of
+  sight) → seek cover (taking fire / low HP) → peek/suppress. Uses named Dust II
+  nav points (A/B sites, mid, long, tunnels), leads moving targets, fires in
+  human-like 3–6 round bursts with reaction delay & per-skill inaccuracy. T-side
+  defends A & B; CT escorts the player / pushes mid. Death anim → ragdoll → round
+  reset.
+- **Controls**: left-half custom **virtual joystick** to move, right-half drag to
+  look, dedicated **FIRE / ADS / RELOAD** buttons with cooldown + reload ring.
+- **Chat** (`ChatPanel.js`): translucent bottom-left log (expand/collapse) + type
+  & send; bots auto-chatter on kills/help/taunts/round calls.
+
+## Build & run
+
+```bash
+npm ci
+
+# Dev (device/emulator + Metro)
+npm start
 npm run android
 
-# OR using Yarn
-yarn android
+# Release APK is produced in CI:
+#  • .github/workflows/android-build.yml   → debug APK artifact on every push/PR
+#  • .github/workflows/android-release.yml → signed release APK on a v*.*.* tag
 ```
 
-### For iOS
+The app is **landscape-locked** (`AndroidManifest.xml`
+`screenOrientation="sensorLandscape"`) and full-screen.
+
+## Checks
 
 ```bash
-# using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
+npm run lint
+npm test
+npx tsc --noEmit
 ```
 
-If everything is set up _correctly_, you should see your new app running in your _Android Emulator_ or _iOS Simulator_ shortly provided you have set up your emulator/simulator correctly.
+## Notes / known limitations
 
-This is one way to run your app — you can also run it directly from within Android Studio and Xcode respectively.
-
-## Step 3: Modifying your App
-
-Now that you have successfully run the app, let's modify it.
-
-1. Open `App.tsx` in your text editor of choice and edit some lines.
-2. For **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Developer Menu** (<kbd>Ctrl</kbd> + <kbd>M</kbd> (on Window and Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (on macOS)) to see your changes!
-
-   For **iOS**: Hit <kbd>Cmd ⌘</kbd> + <kbd>R</kbd> in your iOS Simulator to reload the app and see your changes!
-
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [Introduction to React Native](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you can't get this to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+- Three.js is loaded from a CDN at runtime (import-map in `gameHtml.js`); the
+  first launch needs internet. Bundling Three offline is a straightforward
+  follow-up (inline `three.module.js` instead of the CDN import-map).
+- Procedural models are intentionally stylised; drop in the real GLBs for the
+  intended AAA look.
