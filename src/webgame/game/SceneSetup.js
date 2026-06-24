@@ -332,13 +332,29 @@ FG.SceneSetup = (function () {
     return g;
   }
 
-  // If real AK glb exists, cache it once for cloning.
+  // If real AK glb exists, cache a NORMALISED copy once for cloning so the same
+  // hand-attachment code works for both the procedural and the real model:
+  // recentre to the grip and scale so the longest axis ~= 0.9 units (matching
+  // the procedural AK, whose barrel runs along +X).
   function preloadWeapon() {
     if (!FG.Loader.has('ak47')) return Promise.resolve();
     return FG.Loader.load('ak47').then(g => {
-      g.scene.traverse(o => { if (o.isMesh) o.castShadow = true; });
-      g.scene.scale.setScalar(1.0);
-      FG._ak47cache = g.scene;
+      const model = g.scene;
+      model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const s = 0.9 / maxDim;
+      const wrap = new THREE.Group();
+      model.position.sub(center);            // origin at the gun's centre
+      model.scale.setScalar(1);
+      const inner = new THREE.Group();
+      inner.add(model); inner.scale.setScalar(s);
+      // longest axis -> X (procedural convention). If depth(Z) is longest, yaw it.
+      if (size.z > size.x) inner.rotation.y = Math.PI / 2;
+      wrap.add(inner);
+      FG._ak47cache = wrap;
     }).catch(() => {});
   }
 
