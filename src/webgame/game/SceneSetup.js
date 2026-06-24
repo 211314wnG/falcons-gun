@@ -169,25 +169,38 @@ FG.SceneSetup = (function () {
   }
 
   function makeRealSoldier(teamColor) {
+    // The free Mixamo "Vanguard" soldier (three.js example asset) is Z-up and in
+    // centimetres (~183cm). Wrap it in a holder so heading (rotation.y) and the
+    // cm->m + Z-up->Y-up correction never fight each other.
     const root = FG.SkeletonUtils.clone(soldierGLB.scene);
-    root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false;
-      if (/body|vest|torso/i.test(o.name) && o.material) { o.material = o.material.clone(); o.material.color = new THREE.Color(teamColor); } } });
+    root.scale.setScalar(0.01);
+    root.rotation.x = -Math.PI / 2;
+    root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+
+    const holder = new THREE.Group();
+    holder.add(root);
+
+    // Team identity band on the chest (the base mesh has no separable vest).
+    const band = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.14, 0.06),
+      FG.mat(teamColor, { emissive: teamColor, emissiveIntensity: 0.6, rough: 0.5 })
+    );
+    band.position.set(0, 1.42, 0.16); band.castShadow = true; holder.add(band);
+
     const mixer = new THREE.AnimationMixer(root);
     const clips = {};
     soldierGLB.animations.forEach(c => { clips[c.name.toLowerCase()] = mixer.clipAction(c); });
-    const api = makeRigApi(root, mixer, clips, true);
-    attachWeapon(root);
-    return api;
-  }
 
-  function attachWeapon(root) {
+    // AK-47 parented to the right-hand bone (animates with idle/run automatically).
     const gun = makeAK47();
-    // Try to parent to a right-hand bone; fall back to root offset.
+    gun.scale.setScalar(65);           // 0.9u built * 65 * 0.01 root-scale ~= 0.6m
+    gun.rotation.set(Math.PI / 2, 0, Math.PI / 2);
     let hand = null;
     root.traverse(o => { if (!hand && /righthand|hand_r|mixamorigrighthand/i.test(o.name)) hand = o; });
-    if (hand) { gun.scale.setScalar(1.2); hand.add(gun); }
-    else { gun.position.set(0.35, 1.2, 0.35); root.add(gun); }
-    return gun;
+    if (hand) { hand.add(gun); } else { gun.scale.setScalar(1); gun.position.set(0.3, 1.2, 0.3); holder.add(gun); }
+    const muzzle = new THREE.Object3D(); muzzle.position.set(0, 1.45, 0.6); holder.add(muzzle);
+
+    return makeRigApi(holder, root, mixer, clips, muzzle);
   }
 
   function makeProceduralSoldier(teamColor) {
@@ -262,30 +275,39 @@ FG.SceneSetup = (function () {
         if (st === 'shoot') { armR.rotation.x = -1.0; this._recoilKick = (this._recoilKick || 0); }
       },
       kick() { this._armR.rotation.x -= 0.12; setTimeout(() => { this._armR.rotation.x += 0.12; }, 60); },
+      reset() { this._state = 'idle'; g.rotation.x = 0; g.position.y = 0; },
     };
     return api;
   }
 
-  function makeRigApi(root, mixer, clips, isReal) {
-    let active = null;
+  function makeRigApi(holder, root, mixer, clips, muzzle) {
+    let active = null, dead = false;
     function fade(name) {
-      const a = clips[name] || clips[Object.keys(clips)[0]];
+      const a = clips[name] || clips.idle || clips[Object.keys(clips)[0]];
       if (!a || a === active) return;
       if (active) active.fadeOut(0.2);
       a.reset().fadeIn(0.2).play(); active = a;
     }
     fade('idle');
-    let muzzle = new THREE.Object3D(); muzzle.position.set(0, 1.4, 0.6); root.add(muzzle);
     return {
-      object: root, isReal: true, mixer,
+      object: holder, isReal: true, mixer,
       muzzle() { return muzzle; },
       play(state) {
+        if (dead) return;
         if (state === 'run') fade(clips.run ? 'run' : (clips.walk ? 'walk' : 'idle'));
-        else if (state === 'death') fade(clips.death ? 'death' : 'idle');
-        else if (state === 'shoot') fade(clips.shoot ? 'shoot' : (active && active._clip ? active._clip.name : 'idle'));
+        else if (state === 'death') { dead = true; if (clips.death) fade('death'); }
+        else if (state === 'shoot') { /* no shoot clip in the free model; recoil is shown on the camera/crosshair */ }
         else fade('idle');
       },
-      update(dt) { mixer.update(dt); },
+      update(dt) {
+        mixer.update(dt);
+        if (dead) {
+          // No death clip: fall forward + sink, then it is removed by GameScreen.
+          holder.rotation.x = FG.lerp(holder.rotation.x, -1.45, Math.min(1, dt * 3));
+          holder.position.y = FG.lerp(holder.position.y, -0.15, Math.min(1, dt * 3));
+        }
+      },
+      reset() { dead = false; holder.rotation.x = 0; holder.position.y = 0; fade('idle'); },
       kick() {},
     };
   }

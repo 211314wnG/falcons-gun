@@ -75,7 +75,13 @@ FG.WeaponSystem = (function () {
       state.recoil.x += climb;                       // pitch up
       state.recoil.y += (Math.random() - 0.5) * 0.01; // yaw drift
 
-      FG.Audio.gunshot();
+      // Distant AI fire is attenuated so 8 simultaneous shooters stay readable.
+      if (opts.owner && opts.owner.isPlayer) {
+        FG.Audio.gunshot(1);
+      } else if (opts.camera && opts.owner) {
+        const d = opts.camera.position.distanceTo(opts.owner.rig.object.position);
+        FG.Audio.gunshot(FG.clamp(1 - d / 60, 0.08, 0.7));
+      }
       if (opts.owner && opts.owner.rig) { opts.owner.rig.play('shoot'); opts.owner.rig.kick && opts.owner.rig.kick(); }
 
       // Apply random cone offset to the direction.
@@ -142,7 +148,8 @@ FG.WeaponSystem = (function () {
 
       spawnBlood(best.point);
       const dead = best.actor.takeDamage(dmg, opts.owner);
-      FG.Audio.hit();
+      // Hit feedback only for the local player's shots (kept readable).
+      if (opts.owner && opts.owner.isPlayer) { best.zone === 'head' ? FG.Audio.headshot() : FG.Audio.hit(); }
       opts.onDamage && opts.onDamage(best, dmg);
       if (dead) opts.onKill && opts.onKill(opts.owner, best.actor, best.zone === 'head');
       return best;

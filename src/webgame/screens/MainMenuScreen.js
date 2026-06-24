@@ -89,6 +89,7 @@ FG.MainMenuScreen = (function () {
     ui.querySelector('#set-q').addEventListener('change', e => {
       FG.Engine.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, parseFloat(e.target.value)));
     });
+    ui.querySelector('#set-sfx').addEventListener('change', e => { FG.Audio.setMuted(!e.target.checked); });
   }
 
   function startParticles(canvas) {

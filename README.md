@@ -47,31 +47,36 @@ that imports `three` via an import-map (CDN at runtime). This keeps the Gradle
 build green with zero extra native modules while still giving us full CSS for a
 non-"AI-looking" UI.
 
-## Why the 3D models aren't committed
+## 3D models
 
-The brief asks for downloaded GLBs (`de_dust2`, a Mixamo soldier, an AK-47). The
-automated environment that generated this game sits behind an **egress proxy that
-only allows package registries** (npm/pypi/crates/go); every model host
-(Sketchfab, Mixamo, threejs.org, GitHub raw) returns **HTTP 403**, so the
-binaries genuinely could not be fetched here.
+| Asset | Status | File | Source / license |
+|------|--------|------|------------------|
+| **Soldier (rigged + animated)** | ✅ **real, bundled** | `assets/models/soldier.glb` | three.js example "Vanguard" (Mixamo), clips Idle/Run/Walk — free example asset |
+| AK-47 | stylised procedural | `assets/models/ak47.glb` (drop-in) | original low-poly geometry (a real AK GLB can be added; see `download_assets.sh`) |
+| Dust II map | stylised procedural | `assets/models/dust2.glb` (drop-in) | **de_dust2 is Valve IP — not redistributed here**; the procedural arena mirrors its A/B/mid layout |
 
-The game ships with **stylised low-poly procedural** models so it **builds and
-runs today**, and it **auto-upgrades to real models** the moment they exist:
+The animated soldier is fetched from GitHub (CC/free three.js asset) and bundled
+into the app as a base64 data-URI via `scripts/gen-assets.js`. All 8 characters
+clone it (`SkeletonUtils`) with real skeletal idle/run animations; the AK-47 is
+parented to the right-hand bone.
+
+> Why not the others? This session's **egress policy blocks model hosts** —
+> `threejs.org`/Sketchfab/poly.pizza return 403; only GitHub-hosted, clearly-free
+> assets could be fetched. The CS2/CS:GO AK and Valve's Dust II are copyrighted,
+> so they are intentionally **not** redistributed. The game runs fully on
+> procedural fallbacks for those two.
+
+### Dropping in your own models
 
 ```bash
-bash assets/download_assets.sh     # run on an open network; see the script for exact links/keywords
+bash assets/download_assets.sh     # exact source links/keywords for ak47 + dust2
+# place ak47.glb / dust2.glb (and/or a different soldier.glb) in assets/models/
+npm run gen-assets                 # re-bundles them as base64 data-URIs
 ```
 
-then wire them in `App.tsx` (see `assets/README.md`). `SceneSetup.js` switches
-from procedural to real GLBs with no code change.
-
-| Asset | File | Source / search keyword |
-|------|------|--------------------------|
-| Dust II map | `assets/models/dust2.glb` | Sketchfab — "de_dust2 low poly free" / "CS:GO Dust 2" |
-| Soldier (rigged) | `assets/models/soldier.glb` | Mixamo "Y Bot"/"Soldier" (Idle/Run/Firing/Death) → Blender → glb |
-| AK-47 | `assets/models/ak47.glb` | Sketchfab — "AK-47 free downloadable" (e.g. Lexyc16) |
-| Font | `assets/fonts/RussoOne-Regular.ttf` | fonts.google.com/specimen/Russo+One |
-| Joystick/HUD UI | `assets/ui/` | kenney.nl, OpenGameArt "Virtual Joystick Pack" |
+`SceneSetup.js` switches from procedural to the real GLBs automatically (no code
+change). Fonts → `assets/fonts/RussoOne-Regular.ttf`; UI sprites → `assets/ui/`
+(kenney.nl, OpenGameArt "Virtual Joystick Pack").
 
 ## Gameplay & systems
 

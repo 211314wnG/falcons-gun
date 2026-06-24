@@ -88,14 +88,39 @@ FG.Audio = (function () {
     src.connect(f); f.connect(g); g.connect(c.destination);
     src.start();
   }
+  let muted = false;
+  let lastStep = 0;
   return {
     resume() { const c = ac(); if (c && c.state === 'suspended') c.resume(); },
-    click() { blip(660, 0.06, 'square', 0.06); },
-    hover() { blip(440, 0.03, 'sine', 0.03); },
-    gunshot() { noise(0.12, 0.22); blip(120, 0.08, 'sawtooth', 0.08); },
-    reload() { blip(300, 0.05, 'square', 0.05); setTimeout(() => blip(220, 0.07, 'square', 0.05), 180); },
-    hit() { blip(900, 0.04, 'sine', 0.05); },
-    death() { blip(140, 0.4, 'sawtooth', 0.08); },
+    setMuted(m) { muted = m; },
+    click() { if (!muted) blip(660, 0.06, 'square', 0.06); },
+    hover() { if (!muted) blip(440, 0.03, 'sine', 0.03); },
+    // Layered AK report; vol attenuates distant AI fire so 8 shooters don't blare.
+    gunshot(vol) {
+      if (muted) return;
+      const v = vol == null ? 1 : FG.clamp(vol, 0.05, 1);
+      noise(0.11, 0.22 * v);                       // muzzle blast
+      blip(110, 0.09, 'sawtooth', 0.10 * v);       // low thump
+      blip(1400, 0.03, 'square', 0.05 * v);        // crack
+    },
+    reload() {
+      if (muted) return;
+      blip(300, 0.05, 'square', 0.05);             // mag out
+      setTimeout(() => blip(180, 0.05, 'square', 0.05), 120);  // mag in
+      setTimeout(() => { blip(520, 0.04, 'square', 0.06); noise(0.04, 0.06); }, 360); // charging handle
+    },
+    empty() { if (!muted) { blip(2200, 0.02, 'square', 0.05); setTimeout(() => blip(1800, 0.02, 'square', 0.04), 60); } }, // dry-fire click
+    hit() { if (!muted) blip(1100, 0.04, 'sine', 0.06); },        // hitmarker tick
+    headshot() { if (!muted) { blip(1600, 0.05, 'sine', 0.08); setTimeout(() => blip(1200, 0.05, 'sine', 0.06), 50); } },
+    footstep() {
+      if (muted) return; const now = performance.now();
+      if (now - lastStep < 280) return; lastStep = now;
+      noise(0.05, 0.05);
+    },
+    death() { if (!muted) blip(130, 0.45, 'sawtooth', 0.09); },
+    killConfirm() { if (!muted) { blip(880, 0.05, 'square', 0.06); setTimeout(() => blip(1320, 0.07, 'square', 0.06), 70); } },
+    roundWin() { if (muted) return; [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => blip(f, 0.18, 'triangle', 0.07), i * 130)); },
+    roundLose() { if (muted) return; [392, 330, 262].forEach((f, i) => setTimeout(() => blip(f, 0.25, 'sawtooth', 0.06), i * 160)); },
   };
 })();
 

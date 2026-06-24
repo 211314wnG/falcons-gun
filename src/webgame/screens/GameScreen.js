@@ -102,6 +102,7 @@ FG.GameScreen = (function () {
     crosshair.setScore(0, 0);
     function onKill(killer, victim, head) {
       crosshair.killFeed(killer, victim, head);
+      if (killer && killer.isPlayer) FG.Audio.killConfirm();
       checkRoundEnd();
     }
     function checkRoundEnd() {
@@ -114,6 +115,7 @@ FG.GameScreen = (function () {
         score[winner]++;
         crosshair.setScore(score.CT, score.T);
         crosshair.setRound(winner === 'CT' ? '回合胜利 ROUND WON' : '回合失败 ROUND LOST');
+        if (winner === 'CT') FG.Audio.roundWin(); else FG.Audio.roundLose();
         chat.system((winner === 'CT' ? '蓝队' : '红队') + ' 拿下本回合 (' + score.CT + ':' + score.T + ')');
         setTimeout(() => FG.toRN('roundEnd', { winner, score }), 200);
         setTimeout(resetRound, 4500);
@@ -124,7 +126,7 @@ FG.GameScreen = (function () {
       let ci = 0, ti = 0;
       for (const a of actors) {
         a.alive = true; a.health = FG.config.player.maxHealth;
-        a.rig.object.rotation.set(0,0,0); a.rig.object.position.y = 0;
+        if (a.rig.reset) a.rig.reset(); else { a.rig.object.rotation.set(0,0,0); a.rig.object.position.y = 0; }
         if (!a.rig.object.parent) scene.add(a.rig.object);
         const base = a.team === T.ct ? world.NAV.CT_SPAWN : world.NAV.T_SPAWN;
         const off = a.team === T.ct ? new THREE.Vector3((ci++ -1.5)*2.5,0,4) : new THREE.Vector3((ti++ -1.5)*2.5,0,-4);
@@ -138,7 +140,7 @@ FG.GameScreen = (function () {
     }
 
     // --- player input wiring ---
-    let firing = false, aiming = false;
+    let firing = false, aiming = false, lastEmptyClick = 0;
     crosshair.onFireStart(() => { firing = true; });
     crosshair.onFireEnd(() => { firing = false; });
     crosshair.onAim(on => { aiming = on; });
@@ -189,6 +191,7 @@ FG.GameScreen = (function () {
             }
             player.rig.object.rotation.y = Math.atan2(mv.x, mv.z);
             player.rig.play('run');
+            FG.Audio.footstep();
           } else { player.velocity.set(0,0,0); player.rig.play('idle'); }
           player.rig.update(dt, moving);
         } else { player.rig.update(dt, false); }
@@ -196,11 +199,15 @@ FG.GameScreen = (function () {
         // ----- player firing -----
         playerWeapon.state.firing = firing && player.alive;
         if (firing && player.alive) {
-          const origin = camera.position.clone();
           const dir = cameraForward(camera);
           // fire from camera through crosshair; spread handled in weapon
           const hit = playerWeapon.fireOne(now, muzzleOrigin(player), dir, joystick.magnitude, aiming);
           if (hit && hit.type === 'actor') crosshair.flashHit();
+          // dry-fire feedback + auto-reload prompt when the mag is empty
+          if (!hit && playerWeapon.ammo === 0 && !playerWeapon.reloading) {
+            if (now - lastEmptyClick > 0.4) { FG.Audio.empty(); lastEmptyClick = now; }
+            if (playerWeapon.startReload(now)) chat.aiLine(player, 'reload');
+          }
         }
         playerWeapon.update(dt, now, joystick.magnitude);
 

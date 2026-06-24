@@ -10,8 +10,17 @@ import App from '../App';
 import {it} from '@jest/globals';
 
 // Note: test renderer must be required after react-native.
-import renderer from 'react-test-renderer';
+import renderer, {act} from 'react-test-renderer';
 
 it('renders correctly', () => {
-  renderer.create(<App />);
+  // Wrap in act() so App's useEffect (BackHandler subscription) and its cleanup
+  // run *inside* the test — otherwise the passive effect fires after the Jest
+  // environment is torn down and throws "import after teardown".
+  let tree: renderer.ReactTestRenderer;
+  act(() => {
+    tree = renderer.create(<App />);
+  });
+  act(() => {
+    tree.unmount();
+  });
 });

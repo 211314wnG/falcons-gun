@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import RNWebView, {WebViewMessageEvent} from 'react-native-webview';
 import buildGameHtml from './src/webgame/gameHtml';
+import bundledModels from './src/webgame/assets/models.generated';
 
 // react-native-webview@14 ships inconsistent type defs (its class generic
 // collapses props to `never`, and its function-component variant rejects
@@ -27,13 +28,17 @@ import buildGameHtml from './src/webgame/gameHtml';
 // type for the ref so instance methods (injectJavaScript) stay typed.
 const WebView = RNWebView as unknown as React.ComponentType<any>;
 
-// No real GLBs are bundled (the session that authored this could not download
-// them — egress policy blocks Sketchfab/Mixamo). The game runs with stylised
-// procedural models. To enable real assets: add glb files under assets/models/,
-// keep 'glb' in metro.config.js assetExts, then resolve + pass their URIs here:
-//   const dust2 = Image.resolveAssetSource(require('./assets/models/dust2.glb')).uri;
-//   const html = buildGameHtml({ dust2, soldier, ak47 });
-const html = buildGameHtml({});
+// Real GLBs are bundled as base64 data-URIs by scripts/gen-assets.js (run
+// `npm run gen-assets` after dropping files into assets/models/). Currently the
+// rigged, animated soldier (Idle/Run/Walk) ships real; the AK-47 and Dust II
+// map fall back to stylised procedural models (the AK is original geometry; the
+// real de_dust2 is Valve IP and intentionally not redistributed here). Any key
+// left null in models.generated.js simply uses its procedural fallback.
+const html = buildGameHtml({
+  soldier: bundledModels.soldier || undefined,
+  ak47: bundledModels.ak47 || undefined,
+  dust2: bundledModels.dust2 || undefined,
+});
 
 function App(): React.JSX.Element {
   const webRef = useRef<RNWebView>(null);
